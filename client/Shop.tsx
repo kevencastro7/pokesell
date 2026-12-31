@@ -103,13 +103,6 @@ export default function Shop() {
       <button className="theme-toggle" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'}>{theme === 'dark' ? '☀' : '☾'}</button>
       <button className="shop-bag" onClick={() => setCartOpen(true)}>Sacola ({cartCount}) <span>↗</span></button>
     </header>
-    <section className="shop-hero">
-      <div className="eyebrow"><span /> UMA CARTA ESPECIAL PARA O SEU FICHÁRIO</div>
-      <h1>Encontre aquela<br />que você <em>procurava.</em></h1>
-      <p>Cartas com história, prontas para fazer parte de uma nova coleção.</p>
-      <a className="cta" href="#cartas">Ver a coleção <b>↓</b></a>
-      <div className="shop-stamp">TCG<br /><b>✳</b><br />ACHADOS</div>
-    </section>
     <section className="shop-catalog" id="cartas">
       <div className="section-title"><div><div className="eyebrow">ESCOLHIDAS COM CARINHO</div><h2>Cartas disponíveis <span>({shown.length})</span></h2></div><label className="shop-search"><span>⌕</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Busque cartas, coleções ou raridade…" /></label></div>
       <div className="shop-controls"><span>{shown.length} cartas prontas para um novo lar</span><label>ORDENAR <select value={sort} onChange={event => setSort(event.target.value)}><option>Destaques</option><option>Menor preço</option><option>Maior preço</option></select></label></div>

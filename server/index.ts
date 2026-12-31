@@ -10,7 +10,7 @@ const variant = process.env.APP_VARIANT === 'storefront' ? 'storefront' : 'admin
 const adminPassword = process.env.ADMIN_PASSWORD || '';
 const sessionSecret = process.env.SESSION_SECRET || adminPassword || 'local-development-only';
 const pool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, ...(process.env.DATABASE_SSL === 'true' ? { ssl: { rejectUnauthorized: false } } : {}) }) : null;
-const supportedLanguages = new Set<SupportedLanguages>(['pt-br', 'pt', 'en', 'es', 'es-mx', 'fr', 'it', 'de', 'nl', 'pl', 'ru', 'ja', 'ko', 'zh-tw', 'zh-cn', 'id', 'th']);
+const supportedLanguages = new Set<SupportedLanguages>(['pt', 'en', 'es', 'es-mx', 'fr', 'it', 'de', 'nl', 'pl', 'ru', 'ja', 'ko', 'zh-tw', 'zh-cn', 'id', 'th']);
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '32kb' }));
 
@@ -40,13 +40,14 @@ async function init() {
   await pool.query(`CREATE TABLE IF NOT EXISTS pokemon_listings (
     id BIGSERIAL PRIMARY KEY, card_id TEXT NOT NULL, name TEXT NOT NULL,
     set_name TEXT NOT NULL DEFAULT '', set_id TEXT NOT NULL DEFAULT '', local_id TEXT NOT NULL DEFAULT '',
-    image_url TEXT, rarity TEXT, language TEXT NOT NULL DEFAULT 'en', price_cents INTEGER NOT NULL CHECK(price_cents >= 0),
+    image_url TEXT, rarity TEXT, language TEXT NOT NULL DEFAULT 'pt', price_cents INTEGER NOT NULL CHECK(price_cents >= 0),
     quantity INTEGER NOT NULL DEFAULT 1 CHECK(quantity >= 0), condition TEXT NOT NULL DEFAULT 'Near Mint (NM)',
     status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','sold','draft')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
-  await pool.query("ALTER TABLE pokemon_listings ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT 'en'");
-  await pool.query("ALTER TABLE pokemon_listings ALTER COLUMN language SET DEFAULT 'en'");
+  await pool.query("ALTER TABLE pokemon_listings ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT 'pt'");
+  await pool.query("ALTER TABLE pokemon_listings ALTER COLUMN language SET DEFAULT 'pt'");
+  await pool.query("UPDATE pokemon_listings SET language='pt' WHERE language='pt-br'");
   await pool.query(`UPDATE pokemon_listings SET condition = CASE LOWER(TRIM(condition))
     WHEN 'near mint' THEN 'Near Mint (NM)' WHEN 'near mint (nm)' THEN 'Near Mint (NM)' WHEN 'quase nova' THEN 'Near Mint (NM)' WHEN 'quase nova (nm)' THEN 'Near Mint (NM)'
     WHEN 'lightly played' THEN 'Slightly Played (SP)' WHEN 'lightly played (lp)' THEN 'Slightly Played (SP)' WHEN 'slightly played' THEN 'Slightly Played (SP)' WHEN 'slightly played (sp)' THEN 'Slightly Played (SP)' WHEN 'pouco usada' THEN 'Slightly Played (SP)' WHEN 'levemente jogada' THEN 'Slightly Played (SP)'
@@ -63,9 +64,10 @@ async function init() {
     id BIGSERIAL PRIMARY KEY, order_id BIGINT NOT NULL REFERENCES pokemon_orders(id) ON DELETE CASCADE,
     listing_id BIGINT REFERENCES pokemon_listings(id) ON DELETE SET NULL, card_id TEXT NOT NULL,
     name TEXT NOT NULL, set_name TEXT NOT NULL DEFAULT '', local_id TEXT NOT NULL DEFAULT '', image_url TEXT,
-    language TEXT NOT NULL DEFAULT 'en', unit_price_cents INTEGER NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0)
+    language TEXT NOT NULL DEFAULT 'pt', unit_price_cents INTEGER NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0)
   )`);
   await pool.query('ALTER TABLE pokemon_order_items ADD COLUMN IF NOT EXISTS image_url TEXT');
+  await pool.query("UPDATE pokemon_order_items SET language='pt' WHERE language='pt-br'");
 }
 async function listings(activeOnly = false): Promise<Listing[]> {
   if (pool) return (await pool.query(`SELECT * FROM pokemon_listings ${activeOnly ? "WHERE status='active' AND quantity>0" : ''} ORDER BY created_at DESC`)).rows;
@@ -185,7 +187,7 @@ app.delete('/api/admin/orders/:id', requireAdmin, async (req, res) => {
 });
 app.get('/api/cards/search', async (req, res) => {
   const q = String(req.query.q || '').trim();
-  const language = String(req.query.language || 'en') as SupportedLanguages;
+  const language = String(req.query.language || 'pt') as SupportedLanguages;
   if (q.length < 2) return res.json([]);
   if (!supportedLanguages.has(language)) return res.status(400).json({ error: 'Selecione um idioma válido.' });
   try {
