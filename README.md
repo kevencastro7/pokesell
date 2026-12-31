@@ -35,3 +35,5 @@ As cartas são pesquisadas no idioma escolhido no formulário de cadastro. O idi
 npm run typecheck
 npm run build
 ```
+
+Para instalar no Android, abra o app no Samsung Internet e escolha **Adicionar página a → Tela inicial**. No iPhone/iPad, abra no Safari, toque em **Compartilhar → Adicionar à Tela de Início**. Os apps incluem manifest, service worker, ícones PNG de 192 e 512 px e ícone Apple Touch em PNG.
