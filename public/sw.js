@@ -1,13 +1,19 @@
-const CACHE = 'pokesell-v3';
+const CACHE = 'pokesell-v4';
 const SHELL = [
   '/',
   '/shop.html',
   '/manifest.webmanifest',
+  '/manifest-admin.webmanifest',
   '/pokesell.svg',
   '/pokesell-144.png',
   '/pokesell-192.png',
   '/pokesell-512.png',
   '/apple-touch-icon.png',
+  '/pokesell-admin.svg',
+  '/pokesell-admin-144.png',
+  '/pokesell-admin-180.png',
+  '/pokesell-admin-192.png',
+  '/pokesell-admin-512.png',
 ];
 
 self.addEventListener('install', event => {
