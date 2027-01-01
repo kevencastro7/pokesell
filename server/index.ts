@@ -15,8 +15,8 @@ const supportedLanguages = new Set<SupportedLanguages>(['pt', 'en', 'es', 'es-mx
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '32kb' }));
 
-type Listing = { id: number; card_id: string; name: string; set_name: string; set_id: string; local_id: string; set_card_count: number | null; image_url: string | null; rarity: string | null; category: string | null; energy_type: string | null; trainer_type: string | null; language: string; price_cents: number; quantity: number; condition: string; status: string; created_at: string };
-type OrderItem = { listing_id: number; card_id: string; name: string; set_name: string; local_id: string; set_card_count: number | null; condition: string | null; image_url: string | null; language: string; unit_price_cents: number; quantity: number };
+type Listing = { id: number; card_id: string; name: string; set_name: string; set_id: string; local_id: string; set_card_count: number | null; variant: string | null; image_url: string | null; rarity: string | null; category: string | null; energy_type: string | null; trainer_type: string | null; language: string; price_cents: number; quantity: number; condition: string; status: string; created_at: string };
+type OrderItem = { listing_id: number; card_id: string; name: string; set_name: string; local_id: string; set_card_count: number | null; variant: string | null; condition: string | null; image_url: string | null; language: string; unit_price_cents: number; quantity: number };
 type Order = { id: number; buyer_name: string; buyer_phone: string; status: 'pending' | 'delivered'; created_at: string; delivered_at: string | null; items: OrderItem[] };
 const localDataPath = path.resolve(process.cwd(), 'data', 'pokesell-local.json');
 function loadLocalState(): { listings: Listing[]; orders: Order[]; nextId: number; nextOrderId: number } {
@@ -73,7 +73,7 @@ async function init() {
   if (!pool) return;
   await pool.query(`CREATE TABLE IF NOT EXISTS pokemon_listings (
     id BIGSERIAL PRIMARY KEY, card_id TEXT NOT NULL, name TEXT NOT NULL,
-    set_name TEXT NOT NULL DEFAULT '', set_id TEXT NOT NULL DEFAULT '', local_id TEXT NOT NULL DEFAULT '', set_card_count INTEGER,
+    set_name TEXT NOT NULL DEFAULT '', set_id TEXT NOT NULL DEFAULT '', local_id TEXT NOT NULL DEFAULT '', set_card_count INTEGER, variant TEXT,
     image_url TEXT, rarity TEXT, category TEXT, energy_type TEXT, trainer_type TEXT, language TEXT NOT NULL DEFAULT 'pt', price_cents INTEGER NOT NULL CHECK(price_cents >= 0),
     quantity INTEGER NOT NULL DEFAULT 1 CHECK(quantity >= 0), condition TEXT NOT NULL DEFAULT 'Near Mint (NM)',
     status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','sold','draft')),
@@ -81,6 +81,7 @@ async function init() {
   )`);
   await pool.query("ALTER TABLE pokemon_listings ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT 'pt'");
   await pool.query("ALTER TABLE pokemon_listings ADD COLUMN IF NOT EXISTS set_card_count INTEGER");
+  await pool.query('ALTER TABLE pokemon_listings ADD COLUMN IF NOT EXISTS variant TEXT');
   await pool.query("ALTER TABLE pokemon_listings ADD COLUMN IF NOT EXISTS category TEXT");
   await pool.query("ALTER TABLE pokemon_listings ADD COLUMN IF NOT EXISTS energy_type TEXT");
   await pool.query("ALTER TABLE pokemon_listings ADD COLUMN IF NOT EXISTS trainer_type TEXT");
@@ -101,11 +102,12 @@ async function init() {
   await pool.query(`CREATE TABLE IF NOT EXISTS pokemon_order_items (
     id BIGSERIAL PRIMARY KEY, order_id BIGINT NOT NULL REFERENCES pokemon_orders(id) ON DELETE CASCADE,
     listing_id BIGINT REFERENCES pokemon_listings(id) ON DELETE SET NULL, card_id TEXT NOT NULL,
-    name TEXT NOT NULL, set_name TEXT NOT NULL DEFAULT '', local_id TEXT NOT NULL DEFAULT '', set_card_count INTEGER, image_url TEXT, condition TEXT,
+    name TEXT NOT NULL, set_name TEXT NOT NULL DEFAULT '', local_id TEXT NOT NULL DEFAULT '', set_card_count INTEGER, variant TEXT, image_url TEXT, condition TEXT,
     language TEXT NOT NULL DEFAULT 'pt', unit_price_cents INTEGER NOT NULL, quantity INTEGER NOT NULL CHECK(quantity > 0)
   )`);
   await pool.query('ALTER TABLE pokemon_order_items ADD COLUMN IF NOT EXISTS image_url TEXT');
   await pool.query('ALTER TABLE pokemon_order_items ADD COLUMN IF NOT EXISTS set_card_count INTEGER');
+  await pool.query('ALTER TABLE pokemon_order_items ADD COLUMN IF NOT EXISTS variant TEXT');
   await pool.query('ALTER TABLE pokemon_order_items ADD COLUMN IF NOT EXISTS condition TEXT');
   await pool.query('UPDATE pokemon_order_items item SET set_card_count=listing.set_card_count,condition=listing.condition FROM pokemon_listings listing WHERE item.listing_id=listing.id AND (item.set_card_count IS NULL OR item.condition IS NULL)');
   await pool.query("UPDATE pokemon_order_items SET language='pt' WHERE language='pt-br'");
@@ -136,7 +138,7 @@ app.get('/api/admin/orders', requireAdmin, async (_req, res) => {
   try {
     if (!pool) return res.json(memoryOrders);
     const orders = (await pool.query('SELECT id,buyer_name,buyer_phone,status,created_at,delivered_at FROM pokemon_orders ORDER BY created_at DESC')).rows;
-    const items = (await pool.query('SELECT order_id,listing_id,card_id,name,set_name,local_id,set_card_count,condition,image_url,language,unit_price_cents,quantity FROM pokemon_order_items ORDER BY id')).rows;
+    const items = (await pool.query('SELECT order_id,listing_id,card_id,name,set_name,local_id,set_card_count,variant,condition,image_url,language,unit_price_cents,quantity FROM pokemon_order_items ORDER BY id')).rows;
     res.json(orders.map(order => ({ ...order, items: items.filter(item => Number(item.order_id) === Number(order.id)) })));
   } catch { res.status(500).json({ error: 'Não foi possível carregar os pedidos.' }); }
 });
@@ -155,7 +157,7 @@ app.post('/api/admin/orders', requireAdmin, async (req, res) => {
     if (!pool) {
       const chosen = [...quantities].map(([id, quantity]) => ({ listing: memory.find(row => row.id === id), quantity }));
       if (chosen.some(entry => !entry.listing || entry.listing.status !== 'active' || entry.listing.quantity < entry.quantity)) return res.status(409).json({ error: 'Uma carta não está mais disponível nessa quantidade.' });
-      const order: Order = { id: nextOrderId++, buyer_name: buyerName, buyer_phone: buyerPhone, status: 'pending', created_at: new Date().toISOString(), delivered_at: null, items: chosen.map(({ listing, quantity }) => ({ listing_id: listing!.id, card_id: listing!.card_id, name: listing!.name, set_name: listing!.set_name, local_id: listing!.local_id, set_card_count: listing!.set_card_count, condition: listing!.condition, image_url: listing!.image_url, language: listing!.language, unit_price_cents: listing!.price_cents, quantity })) };
+      const order: Order = { id: nextOrderId++, buyer_name: buyerName, buyer_phone: buyerPhone, status: 'pending', created_at: new Date().toISOString(), delivered_at: null, items: chosen.map(({ listing, quantity }) => ({ listing_id: listing!.id, card_id: listing!.card_id, name: listing!.name, set_name: listing!.set_name, local_id: listing!.local_id, set_card_count: listing!.set_card_count, variant: listing!.variant, condition: listing!.condition, image_url: listing!.image_url, language: listing!.language, unit_price_cents: listing!.price_cents, quantity })) };
       chosen.forEach(({ listing, quantity }) => { listing!.quantity -= quantity; if (listing!.quantity === 0) listing!.status = 'sold'; });
       memoryOrders.unshift(order); persistLocalState(); return res.status(201).json(order);
     }
@@ -172,9 +174,9 @@ app.post('/api/admin/orders', requireAdmin, async (req, res) => {
       const orderItems: OrderItem[] = [];
       for (const listing of rows) {
         const quantity = quantities.get(Number(listing.id))!;
-        await client.query('INSERT INTO pokemon_order_items(order_id,listing_id,card_id,name,set_name,local_id,set_card_count,condition,image_url,language,unit_price_cents,quantity) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', [created.id, listing.id, listing.card_id, listing.name, listing.set_name, listing.local_id, listing.set_card_count, listing.condition, listing.image_url, listing.language, listing.price_cents, quantity]);
+        await client.query('INSERT INTO pokemon_order_items(order_id,listing_id,card_id,name,set_name,local_id,set_card_count,variant,condition,image_url,language,unit_price_cents,quantity) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)', [created.id, listing.id, listing.card_id, listing.name, listing.set_name, listing.local_id, listing.set_card_count, listing.variant, listing.condition, listing.image_url, listing.language, listing.price_cents, quantity]);
         await client.query("UPDATE pokemon_listings SET quantity=quantity-$2,status=CASE WHEN quantity-$2=0 THEN 'sold' ELSE status END,updated_at=NOW() WHERE id=$1", [listing.id, quantity]);
-        orderItems.push({ listing_id: Number(listing.id), card_id: listing.card_id, name: listing.name, set_name: listing.set_name, local_id: listing.local_id, set_card_count: listing.set_card_count, condition: listing.condition, image_url: listing.image_url, language: listing.language, unit_price_cents: listing.price_cents, quantity });
+        orderItems.push({ listing_id: Number(listing.id), card_id: listing.card_id, name: listing.name, set_name: listing.set_name, local_id: listing.local_id, set_card_count: listing.set_card_count, variant: listing.variant, condition: listing.condition, image_url: listing.image_url, language: listing.language, unit_price_cents: listing.price_cents, quantity });
       }
       await client.query('COMMIT');
       res.status(201).json({ ...created, items: orderItems });
@@ -192,7 +194,7 @@ app.patch('/api/admin/orders/:id', requireAdmin, async (req, res) => {
     }
     const result = await pool.query("UPDATE pokemon_orders SET status='delivered',delivered_at=NOW() WHERE id=$1 RETURNING id,buyer_name,buyer_phone,status,created_at,delivered_at", [Number(req.params.id)]);
     if (!result.rowCount) return res.status(404).json({ error: 'Pedido não encontrado.' });
-    const items = await pool.query('SELECT listing_id,card_id,name,set_name,local_id,set_card_count,condition,image_url,language,unit_price_cents,quantity FROM pokemon_order_items WHERE order_id=$1 ORDER BY id', [Number(req.params.id)]);
+    const items = await pool.query('SELECT listing_id,card_id,name,set_name,local_id,set_card_count,variant,condition,image_url,language,unit_price_cents,quantity FROM pokemon_order_items WHERE order_id=$1 ORDER BY id', [Number(req.params.id)]);
     res.json({ ...result.rows[0], items: items.rows });
   } catch { res.status(500).json({ error: 'Não foi possível atualizar o pedido.' }); }
 });
@@ -239,7 +241,18 @@ app.get('/api/cards/search', async (req, res) => {
         const card = await tcgdex.card.get(item.id);
         if (!card) return null;
         const set = await card.getSet();
-        return { id: card.id, name: card.name, localId: card.localId, setId: set.id, setName: set.name, setCardCount: set.cardCount.total || set.cardCount.official || null, rarity: card.rarity || '', category: normalizeCardCategory(card.category), energyType: normalizeEnergyType(card.energyType), trainerType: card.trainerType || '', imageUrl: card.getImageURL('high', 'webp') || card.getImageURL('high', 'png') || card.getImageURL('low', 'webp') || card.getImageURL('low', 'png') || null };
+        const variantNames: Record<string, string> = { normal: 'Normal', holo: 'Holo', reverse: 'Holo reverso', firstEdition: '1ª edição', wPromo: 'Promoção W' };
+        const detailedVariants = (card.variantsDetailed || []).map((variant, index) => {
+          const parts = [variantNames[variant.type] || variant.type];
+          if (variant.subtype) parts.push(variant.subtype.split('-').map(word => word[0]?.toUpperCase() + word.slice(1)).join(' '));
+          if (variant.stamp?.length) parts.push(variant.stamp.map(stamp => stamp.split('-').map(word => word[0]?.toUpperCase() + word.slice(1)).join(' ')).join(', '));
+          if (variant.size && variant.size !== 'standard') parts.push(variant.size.toUpperCase());
+          if (variant.foil) parts.push(variant.foil);
+          return { id: variant.variantId || `${variant.type}-${index}`, label: parts.join(' · ') };
+        });
+        const legacyVariants = Object.entries(card.variants || {}).filter(([, available]) => available).map(([type]) => ({ id: type, label: variantNames[type] || type }));
+        const variants = detailedVariants.length ? detailedVariants : legacyVariants.length ? legacyVariants : [{ id: 'default', label: 'Padrão' }];
+        return { id: card.id, name: card.name, localId: card.localId, setId: set.id, setName: set.name, setCardCount: set.cardCount.total || set.cardCount.official || null, variants, rarity: card.rarity || '', category: normalizeCardCategory(card.category), energyType: normalizeEnergyType(card.energyType), trainerType: card.trainerType || '', imageUrl: card.getImageURL('high', 'webp') || card.getImageURL('high', 'png') || card.getImageURL('low', 'webp') || card.getImageURL('low', 'png') || null };
       } catch { return null; }
     }));
     res.json(full.filter(Boolean));
@@ -252,26 +265,29 @@ app.post('/api/admin/listings', requireAdmin, async (req, res) => {
   if (!b.cardId || !b.name || !['Pokemon', 'Energy', 'Trainer'].includes(category) || (category === 'Energy' && !['Normal', 'Special'].includes(energyType)) || (category === 'Trainer' && !b.trainerType) || !supportedLanguages.has(b.language) || !Number.isInteger(Number(b.priceCents)) || Number(b.priceCents) < 0 || !Number.isInteger(Number(b.quantity)) || Number(b.quantity) < 1) return res.status(400).json({ error: 'Carta, idioma, preço e quantidade são obrigatórios.' });
   try {
     if (pool) {
-      const result = await pool.query('INSERT INTO pokemon_listings(card_id,name,set_name,set_id,local_id,set_card_count,image_url,rarity,category,energy_type,trainer_type,language,price_cents,quantity,condition) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *', [b.cardId, b.name, b.setName || '', b.setId || '', b.localId || '', Number(b.setCardCount) || null, b.imageUrl || null, b.rarity || null, category, energyType || null, b.trainerType || null, b.language, Number(b.priceCents), Number(b.quantity), b.condition || 'Near Mint (NM)']);
+      const result = await pool.query('INSERT INTO pokemon_listings(card_id,name,set_name,set_id,local_id,set_card_count,variant,image_url,rarity,category,energy_type,trainer_type,language,price_cents,quantity,condition) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *', [b.cardId, b.name, b.setName || '', b.setId || '', b.localId || '', Number(b.setCardCount) || null, b.variant || null, b.imageUrl || null, b.rarity || null, category, energyType || null, b.trainerType || null, b.language, Number(b.priceCents), Number(b.quantity), b.condition || 'Near Mint (NM)']);
       res.status(201).json(result.rows[0]);
     } else {
-      const row: Listing = { id: nextId++, card_id: b.cardId, name: b.name, set_name: b.setName || '', set_id: b.setId || '', local_id: b.localId || '', set_card_count: Number(b.setCardCount) || null, image_url: b.imageUrl || null, rarity: b.rarity || null, category, energy_type: energyType || null, trainer_type: b.trainerType || null, language: b.language, price_cents: Number(b.priceCents), quantity: Number(b.quantity), condition: b.condition || 'Near Mint (NM)', status: 'active', created_at: new Date().toISOString() };
+      const row: Listing = { id: nextId++, card_id: b.cardId, name: b.name, set_name: b.setName || '', set_id: b.setId || '', local_id: b.localId || '', set_card_count: Number(b.setCardCount) || null, image_url: b.imageUrl || null, variant: b.variant || null, rarity: b.rarity || null, category, energy_type: energyType || null, trainer_type: b.trainerType || null, language: b.language, price_cents: Number(b.priceCents), quantity: Number(b.quantity), condition: b.condition || 'Near Mint (NM)', status: 'active', created_at: new Date().toISOString() };
       memory.unshift(row); persistLocalState(); res.status(201).json(row);
     }
   } catch { res.status(500).json({ error: 'Não foi possível salvar o anúncio.' }); }
 });
 app.patch('/api/admin/listings/:id', requireAdmin, async (req, res) => {
-  const id = Number(req.params.id); const { status, quantity } = req.body || {};
-  if ((status && !['active', 'sold', 'draft'].includes(status)) || (quantity !== undefined && (!Number.isInteger(Number(quantity)) || Number(quantity) < 0))) return res.status(400).json({ error: 'Atualização de anúncio inválida.' });
+  const id = Number(req.params.id); const { status, quantity, priceCents } = req.body || {};
+  if ((status && !['active', 'sold', 'draft'].includes(status)) || (quantity !== undefined && (!Number.isInteger(Number(quantity)) || Number(quantity) < 0)) || (priceCents !== undefined && (!Number.isInteger(Number(priceCents)) || Number(priceCents) < 0))) return res.status(400).json({ error: 'Atualização de anúncio inválida.' });
   try {
     if (pool) {
-      const result = await pool.query('UPDATE pokemon_listings SET status=COALESCE($2,status),quantity=COALESCE($3,quantity),updated_at=NOW() WHERE id=$1 RETURNING *', [id, status || null, quantity === undefined ? null : Number(quantity)]);
+      const result = await pool.query('UPDATE pokemon_listings SET status=COALESCE($2,status),quantity=COALESCE($3,quantity),price_cents=COALESCE($4,price_cents),updated_at=NOW() WHERE id=$1 RETURNING *', [id, status || null, quantity === undefined ? null : Number(quantity), priceCents === undefined ? null : Number(priceCents)]);
       if (!result.rowCount) return res.status(404).json({ error: 'Anúncio não encontrado.' });
       res.json(result.rows[0]);
     } else {
       const row = memory.find(item => item.id === id);
       if (!row) return res.status(404).json({ error: 'Anúncio não encontrado.' });
-      if (status) row.status = status; if (quantity !== undefined) row.quantity = Number(quantity); persistLocalState(); res.json(row);
+      if (status) row.status = status;
+      if (quantity !== undefined) row.quantity = Number(quantity);
+      if (priceCents !== undefined) row.price_cents = Number(priceCents);
+      persistLocalState(); res.json(row);
     }
   } catch { res.status(500).json({ error: 'Não foi possível atualizar o anúncio.' }); }
 });

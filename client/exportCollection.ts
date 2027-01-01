@@ -6,6 +6,7 @@ type ExportListing = {
   set_name: string;
   local_id: string;
   set_card_count: number | null;
+  variant: string | null;
   condition: string;
   image_url: string | null;
   price_cents: number;
@@ -102,7 +103,8 @@ async function renderPage(items: ExportListing[], pageIndex: number, pageCount: 
     const language = languageInfo[item.language] || { label: item.language.toUpperCase(), flag: '🌐' };
     ctx.fillStyle = '#828477';
     ctx.font = '600 10px "DM Sans", sans-serif';
-    const setName = item.set_name.length > 30 ? `${item.set_name.slice(0, 29)}…` : item.set_name;
+    const setAndVariant = [item.set_name, item.variant].filter(Boolean).join(' · ');
+    const setName = setAndVariant.length > 30 ? `${setAndVariant.slice(0, 29)}…` : setAndVariant;
     ctx.fillText(setName, x + 10, y + 236, cellWidth - 60);
 
     const fullName = `${item.name} (${cardNumber(item.local_id, item.set_card_count)})`;
