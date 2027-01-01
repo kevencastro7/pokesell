@@ -15,6 +15,7 @@ type LocalListing = {
   set_id: string;
   local_id: string;
   set_card_count: number | null;
+  set_card_count_official: boolean;
   image_url: string | null;
   rarity: string | null;
   category: string | null;
@@ -74,7 +75,8 @@ async function main() {
           set_name: set.name,
           set_id: set.id,
           local_id: card.localId,
-          set_card_count: set.cardCount.total || set.cardCount.official || null,
+          set_card_count: set.cardCount.official || null,
+          set_card_count_official: true,
           image_url: imageUrl,
           rarity: card.rarity || null,
           category,
