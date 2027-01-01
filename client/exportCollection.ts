@@ -4,6 +4,9 @@ import { cardNumber, conditionCode } from './cardPresentation';
 type ExportListing = {
   name: string;
   set_name: string;
+  category: string | null;
+  energy_type: string | null;
+  trainer_type: string | null;
   local_id: string;
   set_card_count: number | null;
   variant: string | null;
@@ -20,6 +23,21 @@ const EXPORT_COLUMNS = 4;
 const EXPORT_ROWS = 4;
 const PER_PAGE = EXPORT_COLUMNS * EXPORT_ROWS;
 const money = (cents: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
+
+function cardTypeLabel(item: ExportListing) {
+  if (item.category === 'Pokemon') return 'Pokémon';
+  if (item.category === 'Energy') return 'Energia';
+  if (item.category === 'Trainer') return 'Treinador';
+  return 'Outros';
+}
+
+function groupKey(item: ExportListing) {
+  if (item.category === 'Pokemon') return '01-pokemon';
+  if (item.category === 'Energy') return '02-energy';
+  if (item.category === 'Trainer') return '03-trainer';
+  return '05-other';
+}
+
 const languageInfo: Record<string, { label: string; flag: string }> = {
   pt: { label: 'PORTUGUÊS', flag: '🇧🇷' }, en: { label: 'ENGLISH', flag: '🇺🇸' }, ja: { label: 'JAPONÊS', flag: '🇯🇵' },
   es: { label: 'ESPANHOL', flag: '🇪🇸' }, 'es-mx': { label: 'ESPANHOL', flag: '🇲🇽' }, fr: { label: 'FRANCÊS', flag: '🇫🇷' },
@@ -45,7 +63,7 @@ function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width:
   ctx.roundRect(x, y, width, height, radius);
 }
 
-async function renderPage(items: ExportListing[], pageIndex: number, pageCount: number): Promise<string> {
+async function renderPage(items: ExportListing[], pageIndex: number, pageCount: number, groupTitle: string): Promise<string> {
   const canvas = document.createElement('canvas');
   canvas.width = PAGE_WIDTH;
   canvas.height = PAGE_HEIGHT;
@@ -54,10 +72,14 @@ async function renderPage(items: ExportListing[], pageIndex: number, pageCount: 
 
   ctx.fillStyle = '#f7f5f0';
   ctx.fillRect(0, 0, PAGE_WIDTH, PAGE_HEIGHT);
+  ctx.fillStyle = '#647957';
+  ctx.textAlign = 'left';
+  ctx.font = '700 20px Manrope, sans-serif';
+  ctx.fillText(groupTitle.toLocaleUpperCase('pt-BR'), 32, 30, PAGE_WIDTH - 280);
   ctx.fillStyle = '#828477';
   ctx.textAlign = 'right';
   ctx.font = '600 18px "DM Sans", sans-serif';
-  ctx.fillText(`${pageIndex + 1} / ${pageCount}`, PAGE_WIDTH - 48, 38);
+  ctx.fillText(`${pageIndex + 1} / ${pageCount}`, PAGE_WIDTH - 48, 30);
   ctx.textAlign = 'left';
 
   const marginX = 32;
@@ -104,8 +126,8 @@ async function renderPage(items: ExportListing[], pageIndex: number, pageCount: 
     ctx.fillStyle = '#828477';
     ctx.font = '600 10px "DM Sans", sans-serif';
     const setAndVariant = [item.set_name, item.variant].filter(Boolean).join(' · ');
-    const setName = setAndVariant.length > 30 ? `${setAndVariant.slice(0, 29)}…` : setAndVariant;
-    ctx.fillText(setName, x + 10, y + 236, cellWidth - 60);
+    const setName = setAndVariant.length > 43 ? `${setAndVariant.slice(0, 42)}…` : setAndVariant;
+    ctx.fillText(setName, x + 10, y + 236, cellWidth - 20);
 
     const fullName = `${item.name} (${cardNumber(item.local_id, item.set_card_count)})`;
     const condition = conditionCode(item.condition);
@@ -154,10 +176,24 @@ async function renderPage(items: ExportListing[], pageIndex: number, pageCount: 
 }
 
 async function makePages(items: ExportListing[]): Promise<string[]> {
-  const pageCount = Math.ceil(items.length / PER_PAGE);
+  const collator = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
+  const groupedItems = [...items].sort((a, b) => collator.compare(groupKey(a), groupKey(b)) || collator.compare(a.name, b.name) || collator.compare(a.set_name, b.set_name));
+  const groups = new Map<string, { label: string; items: ExportListing[] }>();
+  for (const item of groupedItems) {
+    const key = groupKey(item);
+    const group = groups.get(key) || { label: cardTypeLabel(item), items: [] };
+    group.items.push(item);
+    groups.set(key, group);
+  }
+  const pageGroups = [...groups.values()].flatMap(group => {
+    const result: Array<{ label: string; items: ExportListing[] }> = [];
+    for (let index = 0; index < group.items.length; index += PER_PAGE) result.push({ label: group.label, items: group.items.slice(index, index + PER_PAGE) });
+    return result;
+  });
   const pages: string[] = [];
-  for (let index = 0; index < pageCount; index++) {
-    pages.push(await renderPage(items.slice(index * PER_PAGE, (index + 1) * PER_PAGE), index, pageCount));
+  for (let index = 0; index < pageGroups.length; index++) {
+    const group = pageGroups[index];
+    pages.push(await renderPage(group.items, index, pageGroups.length, group.label));
   }
   return pages;
 }
