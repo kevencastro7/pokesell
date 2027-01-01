@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { ImageViewer } from './ImageViewer';
 
 type Listing = { id: number; card_id: string; name: string; set_name: string; set_id: string; local_id: string; image_url: string | null; rarity: string | null; language: string; price_cents: number; quantity: number; condition: string; status: string };
 type CartItem = { listing: Listing; quantity: number };
@@ -20,6 +21,8 @@ export default function Shop() {
   const [error, setError] = useState('');
   const [whatsappNumber, setWhatsappNumber] = useState('');
   const [cartOpen, setCartOpen] = useState(false);
+  const [cartAnimating, setCartAnimating] = useState(false);
+  const openCart = () => { setCartAnimating(true); window.setTimeout(() => setCartOpen(true), 120); window.setTimeout(() => setCartAnimating(false), 480); }
   const [notice, setNotice] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => localStorage.getItem('pokesell-theme') === 'dark' ? 'dark' : 'light');
 
@@ -81,7 +84,7 @@ export default function Shop() {
       if (existing) return current.map(item => item.listing.id === listing.id ? { ...item, quantity: Math.min(item.quantity + added, listing.quantity) } : item);
       return [...current, { listing, quantity: added }];
     });
-    setNotice(`${added} ${added === 1 ? 'carta adicionada' : 'cartas adicionadas'} à sacola`);
+    setNotice(`${added} ${added === 1 ? 'carta adicionada' : 'cartas adicionadas'} ao carrinho`);
     setCopyCounts(current => ({ ...current, [listing.id]: 1 }));
   }
   function changeQuantity(id: number, delta: number) {
@@ -93,37 +96,36 @@ export default function Shop() {
   }
   function removeFromCart(id: number) {
     setCart(current => current.filter(item => item.listing.id !== id));
-    setNotice('Carta removida da sacola');
+    setNotice('Carta removida do carrinho');
   }
 
   return <main className="shell shop-shell">
     <header className="nav">
-      <a href="#" className="logo"><span className="logo-ball">P</span><span>poké<span>sell</span><small>A LOJA DE CARTAS</small></span></a>
-      <nav><a className="nav-active" href="#cartas">Ver cartas</a><a href="#about">Sobre</a></nav>
+      <a href="#" className="logo"><img className="logo-app-icon" src="/pokesell.svg" alt="" aria-hidden="true" data-no-image-viewer/><span>poké<span>sell</span><small>A LOJA DE CARTAS</small></span></a>
       <button className="theme-toggle" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={theme === 'dark' ? 'Ativar tema claro' : 'Ativar tema escuro'}>{theme === 'dark' ? '☀' : '☾'}</button>
-      <button className="shop-bag" onClick={() => setCartOpen(true)}>Sacola ({cartCount}) <span>↗</span></button>
+      <button className={`shop-bag${cartAnimating ? ' is-animating' : ''}`} aria-label={`Abrir carrinho, ${cartCount} itens`} onClick={openCart}><svg className="shop-cart-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h2l2.1 10.1a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 1.9-1.4L20 8H6"/><circle cx="9.5" cy="19" r="1.3"/><circle cx="17" cy="19" r="1.3"/></svg><span className="shop-cart-label">Carrinho ({cartCount})</span></button>
     </header>
     <section className="shop-catalog" id="cartas">
-      <div className="section-title"><div><div className="eyebrow">ESCOLHIDAS COM CARINHO</div><h2>Cartas disponíveis <span>({shown.length})</span></h2></div><label className="shop-search"><span>⌕</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Busque cartas, coleções ou raridade…" /></label></div>
-      <div className="shop-controls"><span>{shown.length} cartas prontas para um novo lar</span><label>ORDENAR <select value={sort} onChange={event => setSort(event.target.value)}><option>Destaques</option><option>Menor preço</option><option>Maior preço</option></select></label></div>
+      <div className="section-title"><div><h2>Cartas disponíveis <span>({shown.length})</span></h2></div><label className="shop-search"><span>⌕</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Busque cartas, coleções ou raridade…" /></label></div>
+      <div className="shop-controls"><label>ORDENAR <select value={sort} onChange={event => setSort(event.target.value)}><option>Destaques</option><option>Menor preço</option><option>Maior preço</option></select></label></div>
       {error ? <div className="empty"><h3>{error}</h3></div> : shown.length === 0 ? <div className="empty"><div>✳</div><h3>{items.length ? 'Nenhuma carta encontrada.' : 'Estamos preparando as prateleiras.'}</h3><p>{items.length ? 'Tente outro nome, coleção ou raridade.' : 'Volte em breve para ver novas cartas.'}</p></div> : <div className="cards shop-cards">{shown.map(item => {
         const inCart = cart.find(cartItem => cartItem.listing.id === item.id)?.quantity || 0;
         const remaining = Math.max(0, item.quantity - inCart);
         const copies = Math.max(1, Math.min(copyCounts[item.id] || 1, Math.max(1, remaining)));
         return <article className="listing shop-listing" key={item.id}>
         <div className="card-image">{item.image_url ? <img src={item.image_url} alt={item.name} /> : <div className="no-image">✦</div>}<span className="status">DISPONÍVEL</span></div>
-        <div className="listing-info"><div className="setline">{item.set_name || item.set_id}<span>#{item.local_id}</span></div><h3>{item.name}</h3><div className="card-meta">{item.rarity || 'Pokémon TCG'} <span>·</span> {item.condition} <span>·</span> {item.language.toUpperCase()}</div><div className="listing-bottom"><b>{money(item.price_cents)}</b><span>{item.quantity} disponíveis</span></div><div className="shop-add-controls"><label className="shop-copy-count">Qtd.<span className="qty-stepper"><button type="button" aria-label={`Diminuir quantidade de ${item.name}`} disabled={copies <= 1} onClick={() => setCopyCounts(current => ({ ...current, [item.id]: Math.max(1, copies - 1) }))}>−</button><input aria-label={`Quantidade de ${item.name}`} type="number" min="1" max={Math.max(1, remaining)} value={copies} onChange={event => setCopyCounts(current => ({ ...current, [item.id]: Math.max(1, Math.min(Number(event.target.value) || 1, Math.max(1, remaining))) }))} /><button type="button" aria-label={`Aumentar quantidade de ${item.name}`} disabled={copies >= remaining} onClick={() => setCopyCounts(current => ({ ...current, [item.id]: Math.min(remaining, copies + 1) }))}>＋</button></span></label><button className="interest" disabled={remaining === 0} onClick={() => addToCart(item, copies)}>{remaining === 0 ? 'Limite na sacola' : 'Adicionar à sacola'} <span>＋</span></button>{inCart > 0 && <button className="remove-card-from-cart" onClick={() => removeFromCart(item.id)}>Remover da sacola <span>×</span></button>}</div></div>
+        <div className="listing-info"><div className="setline">{item.set_name || item.set_id}<span>#{item.local_id}</span></div><h3>{item.name}</h3><div className="card-meta">{item.rarity || 'Pokémon TCG'} <span>·</span> {item.condition} <span>·</span> {item.language.toUpperCase()}</div><div className="listing-bottom"><b>{money(item.price_cents)}</b><span>{item.quantity} disponíveis</span></div><div className="shop-add-controls"><label className="shop-copy-count">Qtd.<span className="qty-stepper"><button type="button" aria-label={`Diminuir quantidade de ${item.name}`} disabled={copies <= 1} onClick={() => setCopyCounts(current => ({ ...current, [item.id]: Math.max(1, copies - 1) }))}>−</button><input aria-label={`Quantidade de ${item.name}`} type="number" min="1" max={Math.max(1, remaining)} value={copies} onChange={event => setCopyCounts(current => ({ ...current, [item.id]: Math.max(1, Math.min(Number(event.target.value) || 1, Math.max(1, remaining))) }))} /><button type="button" aria-label={`Aumentar quantidade de ${item.name}`} disabled={copies >= remaining} onClick={() => setCopyCounts(current => ({ ...current, [item.id]: Math.min(remaining, copies + 1) }))}>＋</button></span></label><button className="interest" type="button" aria-label={remaining === 0 ? `Limite atingido para ${item.name}` : `Adicionar ${item.name} ao carrinho`} title={remaining === 0 ? 'Limite no carrinho' : 'Adicionar ao carrinho'} disabled={remaining === 0} onClick={() => addToCart(item, copies)}><span aria-hidden="true">＋</span></button>{inCart > 0 && <button className="remove-card-from-cart" type="button" aria-label={`Remover ${item.name} do carrinho`} title="Remover do carrinho" onClick={() => removeFromCart(item.id)}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 3v6m4-6v6" /></svg></button>}</div></div>
       </article>})}</div>}
     </section>
-    <section className="shop-note" id="about"><div className="shop-note-mark">✳</div><div><div className="eyebrow">CARTAS ESPECIAIS MERECEM UM BOM LAR</div><h2>Feitas para jogar.<br /><em>Guardadas com carinho.</em></h2></div><p>Cada anúncio informa coleção, raridade, conservação e quantidade para você encontrar a carta certa.</p></section>
-    <footer><a href="#" className="logo"><span className="logo-ball">P</span><span>poké<span>sell</span><small>A LOJA DE CARTAS</small></span></a><span>Encontre alegria em cada pacote. <b>✳</b></span><small>Dados e imagens das cartas via TCGdex</small></footer>
+    <footer><a href="#" className="logo"><img className="logo-app-icon" src="/pokesell.svg" alt="" aria-hidden="true" data-no-image-viewer/><span>poké<span>sell</span><small>A LOJA DE CARTAS</small></span></a><small>Dados e imagens das cartas via TCGdex</small></footer>
     {notice && <div className="cart-toast" role="status">✓ &nbsp; {notice}</div>}
-    {cartOpen && <div className="cart-backdrop" onClick={() => setCartOpen(false)}><aside className="cart-drawer" onClick={event => event.stopPropagation()} aria-label="Sacola de compras">
-      <div className="cart-heading"><div><div className="eyebrow">SUA SELEÇÃO</div><h2>Sacola ({cartCount})</h2></div><button className="cart-close" onClick={() => setCartOpen(false)} aria-label="Fechar sacola">×</button></div>
-      {cart.length === 0 ? <div className="cart-empty"><span>✳</span><h3>Sua sacola está vazia.</h3><p>Adicione uma carta para começar.</p><button className="submit" onClick={() => setCartOpen(false)}>Ver cartas <span>↗</span></button></div> : <>
+    {cartOpen && <div className="cart-backdrop" onClick={() => setCartOpen(false)}><aside className="cart-drawer" onClick={event => event.stopPropagation()} aria-label="Carrinho de compras">
+      <div className="cart-heading"><div><div className="eyebrow">SUA SELEÇÃO</div><h2>Carrinho ({cartCount})</h2></div><button className="cart-close" onClick={() => setCartOpen(false)} aria-label="Fechar carrinho">×</button></div>
+      {cart.length === 0 ? <div className="cart-empty"><span>✳</span><h3>Seu carrinho está vazio.</h3><p>Adicione uma carta para começar.</p><button className="submit" onClick={() => setCartOpen(false)}>Ver cartas <span>↗</span></button></div> : <>
         <div className="cart-items">{cart.map(({ listing, quantity }) => <article className="cart-item" key={listing.id}><img src={listing.image_url || ''} alt={listing.name} /><div className="cart-item-main"><b>{listing.name}</b><small>{listing.set_name} · #{listing.local_id} · {listing.language.toUpperCase()}</small><strong>{money(listing.price_cents * quantity)}</strong><div className="cart-quantity"><button onClick={() => changeQuantity(listing.id, -1)} aria-label="Diminuir quantidade">−</button><span>{quantity}</span><button onClick={() => changeQuantity(listing.id, 1)} disabled={quantity >= listing.quantity} aria-label="Aumentar quantidade">＋</button><button className="cart-remove" onClick={() => setCart(current => current.filter(item => item.listing.id !== listing.id))}>Remover</button></div></div></article>)}</div>
-        <div className="cart-summary"><div><span>Total</span><b>{money(total)}</b></div>{digits ? <a className="whatsapp-checkout" href={whatsappUrl} target="_blank" rel="noreferrer">Continuar pelo WhatsApp <span>↗</span></a> : <p className="cart-contact-note">A loja ainda não configurou o número do WhatsApp.</p>}<small>A mensagem incluirá as cartas e quantidades da sua sacola.</small></div>
+        <div className="cart-summary"><div><span>Total</span><b>{money(total)}</b></div>{digits ? <a className="whatsapp-checkout" href={whatsappUrl} target="_blank" rel="noreferrer">Continuar pelo WhatsApp <span>↗</span></a> : <p className="cart-contact-note">A loja ainda não configurou o número do WhatsApp.</p>}<small>A mensagem incluirá as cartas e quantidades do seu carrinho.</small></div>
       </>}
     </aside></div>}
+    <ImageViewer/>
   </main>;
 }

@@ -52,13 +52,13 @@ async function renderPage(items: ExportListing[], pageIndex: number, pageCount: 
   ctx.fillText(`${pageIndex + 1} / ${pageCount}`, PAGE_WIDTH - 72, 82);
   ctx.textAlign = 'left';
 
-  const marginX = 72;
-  const marginY = 120;
-  const gapX = 24;
-  const gapY = 24;
+  const marginX = 48;
+  const marginY = 100;
+  const gapX = 16;
+  const gapY = 20;
   const cellWidth = (PAGE_WIDTH - marginX * 2 - gapX * 3) / 4;
   const cellHeight = (PAGE_HEIGHT - marginY - 54 - gapY) / 2;
-  const imageHeight = 320;
+  const imageHeight = 360;
 
   for (let index = 0; index < items.length; index++) {
     const item = items[index];
@@ -74,7 +74,7 @@ async function renderPage(items: ExportListing[], pageIndex: number, pageCount: 
     ctx.stroke();
 
     const image = await loadCardImage(item.image_url);
-    const imageBox = { x: x + 18, y: y + 18, width: cellWidth - 36, height: imageHeight };
+    const imageBox = { x: x + 10, y: y + 10, width: cellWidth - 20, height: imageHeight };
     ctx.fillStyle = '#f0eee6';
     roundedRect(ctx, imageBox.x, imageBox.y, imageBox.width, imageBox.height, 5);
     ctx.fill();
@@ -92,21 +92,21 @@ async function renderPage(items: ExportListing[], pageIndex: number, pageCount: 
     }
 
     ctx.fillStyle = '#272920';
-    ctx.font = '700 21px Manrope, sans-serif';
-    const name = item.name.length > 28 ? `${item.name.slice(0, 27)}…` : item.name;
-    ctx.fillText(name, x + 20, y + 368, cellWidth - 40);
+    ctx.font = '700 23px Manrope, sans-serif';
+    const name = item.name.length > 32 ? `${item.name.slice(0, 31)}…` : item.name;
+    ctx.fillText(name, x + 20, y + 389, cellWidth - 28);
     ctx.fillStyle = '#647957';
-    ctx.font = '700 20px "DM Sans", sans-serif';
-    ctx.fillText(money(item.price_cents), x + 20, y + 399);
+    ctx.font = '700 22px "DM Sans", sans-serif';
+    ctx.fillText(money(item.price_cents), x + 20, y + 419);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#828477';
-    ctx.font = '600 17px "DM Sans", sans-serif';
-    ctx.fillText(`Quantidade: ${item.quantity}`, x + cellWidth - 20, y + 398);
+    ctx.font = '600 16px "DM Sans", sans-serif';
+    ctx.fillText(`Quantidade: ${item.quantity}`, x + cellWidth - 14, y + 418);
     ctx.textAlign = 'left';
     const language = languageInfo[item.language] || { label: item.language.toUpperCase(), flag: '🌐' };
     ctx.fillStyle = '#828477';
-    ctx.font = '600 15px "DM Sans", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
-    ctx.fillText(`${language.flag}  ${language.label}`, x + 20, y + 423);
+    ctx.font = '600 14px "DM Sans", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+    ctx.fillText(`${language.flag}  ${language.label}`, x + 14, y + 442);
   }
   return canvas.toDataURL('image/jpeg', 0.94);
 }
@@ -120,29 +120,43 @@ async function makePages(items: ExportListing[]): Promise<string[]> {
   return pages;
 }
 
-function download(dataUrl: string, filename: string) {
-  const link = document.createElement('a');
-  link.href = dataUrl;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-}
 
 export async function exportCollectionImages(items: ExportListing[]) {
+  const canShareFiles = typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([''], 'teste.jpg', { type: 'image/jpeg' })] });
+  const gallery = canShareFiles ? null : window.open('', '_blank');
   const pages = await makePages(items);
-  for (let index = 0; index < pages.length; index++) {
-    download(pages[index], `pokesell-colecao-${String(index + 1).padStart(2, '0')}.jpg`);
-    if (index < pages.length - 1) await new Promise(resolve => setTimeout(resolve, 250));
+  if (!canShareFiles) {
+    if (!gallery) throw new Error('O navegador bloqueou a galeria. Permita janelas pop-up para visualizar as imagens.');
+    gallery.document.open();
+    gallery.document.write(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Imagens da coleção PokéSell</title><style>body{margin:0;padding:24px;background:#f7f5f0;font:16px system-ui;color:#272920}main{max-width:1200px;margin:auto}h1{font-size:22px}img{display:block;width:100%;height:auto;margin:18px 0;background:#fffefa;box-shadow:0 4px 18px #27292022}</style><main><h1>Imagens da coleção</h1>${pages.map((page, index) => `<img src="${page}" alt="Página ${index + 1}">`).join('')}</main></html>`);
+    gallery.document.close();
+    return;
   }
+  const files = await Promise.all(pages.map(async (page, index) => {
+    const blob = await (await fetch(page)).blob();
+    return new File([blob], `pokesell-colecao-${String(index + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' });
+  }));
+  await navigator.share({ title: 'Imagens da coleção PokéSell', files });
 }
 
 export async function exportCollectionPdf(items: ExportListing[]) {
+  const canShareFiles = typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([''], 'teste.pdf', { type: 'application/pdf' })] });
+  const preview = canShareFiles ? null : window.open('', '_blank');
   const pages = await makePages(items);
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'px', format: [PAGE_WIDTH, PAGE_HEIGHT], compress: true });
   pages.forEach((page, index) => {
     if (index > 0) pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT], 'landscape');
     pdf.addImage(page, 'JPEG', 0, 0, PAGE_WIDTH, PAGE_HEIGHT, undefined, 'FAST');
   });
-  pdf.save('pokesell-colecao.pdf');
+  const blob = pdf.output('blob');
+  if (!canShareFiles) {
+    if (!preview) throw new Error('O navegador bloqueou a visualização do PDF. Permita janelas pop-up para abrir o arquivo.');
+    const url = URL.createObjectURL(blob);
+    preview.document.open();
+    preview.document.write(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PDF da coleção PokéSell</title><style>html,body,iframe{width:100%;height:100%;margin:0;border:0;background:#f7f5f0}</style><iframe title="PDF da coleção" src="${url}"></iframe></html>`);
+    preview.document.close();
+    return;
+  }
+  const file = new File([blob], 'pokesell-colecao.pdf', { type: 'application/pdf' });
+  await navigator.share({ title: 'Coleção PokéSell', files: [file] });
 }
