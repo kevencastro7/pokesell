@@ -1,5 +1,6 @@
 import express, { NextFunction, Request, Response } from 'express';
 import path from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Pool } from 'pg';
 import TCGdex, { Query, SupportedLanguages } from '@tcgdex/sdk';
@@ -14,13 +15,46 @@ const supportedLanguages = new Set<SupportedLanguages>(['pt', 'en', 'es', 'es-mx
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '32kb' }));
 
-type Listing = { id: number; card_id: string; name: string; set_name: string; set_id: string; local_id: string; image_url: string | null; rarity: string | null; language: string; price_cents: number; quantity: number; condition: string; status: string; created_at: string };
+type Listing = { id: number; card_id: string; name: string; set_name: string; set_id: string; local_id: string; image_url: string | null; rarity: string | null; category: string | null; energy_type: string | null; trainer_type: string | null; language: string; price_cents: number; quantity: number; condition: string; status: string; created_at: string };
 type OrderItem = { listing_id: number; card_id: string; name: string; set_name: string; local_id: string; image_url: string | null; language: string; unit_price_cents: number; quantity: number };
 type Order = { id: number; buyer_name: string; buyer_phone: string; status: 'pending' | 'delivered'; created_at: string; delivered_at: string | null; items: OrderItem[] };
-const memory: Listing[] = [];
-const memoryOrders: Order[] = [];
-let nextId = 1;
-let nextOrderId = 1;
+const localDataPath = path.resolve(process.cwd(), 'data', 'pokesell-local.json');
+function loadLocalState(): { listings: Listing[]; orders: Order[]; nextId: number; nextOrderId: number } {
+  if (pool || !existsSync(localDataPath)) return { listings: [], orders: [], nextId: 1, nextOrderId: 1 };
+  try {
+    const saved = JSON.parse(readFileSync(localDataPath, 'utf8')) as Partial<{ listings: Listing[]; orders: Order[]; nextId: number; nextOrderId: number }>;
+    const listings = Array.isArray(saved.listings) ? saved.listings : [];
+    const orders = Array.isArray(saved.orders) ? saved.orders : [];
+    return { listings, orders, nextId: Math.max(Number(saved.nextId) || 1, ...listings.map(row => Number(row.id) + 1)), nextOrderId: Math.max(Number(saved.nextOrderId) || 1, ...orders.map(row => Number(row.id) + 1)) };
+  } catch (error) { console.warn('Could not read local PokéSell data file', error); return { listings: [], orders: [], nextId: 1, nextOrderId: 1 }; }
+}
+const localState = loadLocalState();
+const memory = localState.listings;
+const memoryOrders = localState.orders;
+let nextId = localState.nextId;
+let nextOrderId = localState.nextOrderId;
+function persistLocalState() {
+  if (pool) return;
+  mkdirSync(path.dirname(localDataPath), { recursive: true });
+  writeFileSync(localDataPath, JSON.stringify({ listings: memory, orders: memoryOrders, nextId, nextOrderId }, null, 2));
+}
+
+function normalizedLabel(value: unknown) {
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+}
+function normalizeCardCategory(value: unknown) {
+  const label = normalizedLabel(value);
+  if (label.includes('pokemon')) return 'Pokemon';
+  if (label.startsWith('ener')) return 'Energy';
+  if (['trainer', 'treinador', 'dresseur', 'entrenador', 'allenatore', 'trener', 'treener'].includes(label)) return 'Trainer';
+  return '';
+}
+function normalizeEnergyType(value: unknown) {
+  const label = normalizedLabel(value);
+  if (label.includes('special') || label.includes('especial')) return 'Special';
+  if (label.includes('normal')) return 'Normal';
+  return '';
+}
 
 function sign(value: string) { return createHmac('sha256', sessionSecret).update(value).digest('hex'); }
 function adminAuthenticated(req: Request) {
@@ -40,12 +74,15 @@ async function init() {
   await pool.query(`CREATE TABLE IF NOT EXISTS pokemon_listings (
     id BIGSERIAL PRIMARY KEY, card_id TEXT NOT NULL, name TEXT NOT NULL,
     set_name TEXT NOT NULL DEFAULT '', set_id TEXT NOT NULL DEFAULT '', local_id TEXT NOT NULL DEFAULT '',
-    image_url TEXT, rarity TEXT, language TEXT NOT NULL DEFAULT 'pt', price_cents INTEGER NOT NULL CHECK(price_cents >= 0),
+    image_url TEXT, rarity TEXT, category TEXT, energy_type TEXT, trainer_type TEXT, language TEXT NOT NULL DEFAULT 'pt', price_cents INTEGER NOT NULL CHECK(price_cents >= 0),
     quantity INTEGER NOT NULL DEFAULT 1 CHECK(quantity >= 0), condition TEXT NOT NULL DEFAULT 'Near Mint (NM)',
     status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','sold','draft')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`);
   await pool.query("ALTER TABLE pokemon_listings ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT 'pt'");
+  await pool.query("ALTER TABLE pokemon_listings ADD COLUMN IF NOT EXISTS category TEXT");
+  await pool.query("ALTER TABLE pokemon_listings ADD COLUMN IF NOT EXISTS energy_type TEXT");
+  await pool.query("ALTER TABLE pokemon_listings ADD COLUMN IF NOT EXISTS trainer_type TEXT");
   await pool.query("ALTER TABLE pokemon_listings ALTER COLUMN language SET DEFAULT 'pt'");
   await pool.query("UPDATE pokemon_listings SET language='pt' WHERE language='pt-br'");
   await pool.query(`UPDATE pokemon_listings SET condition = CASE LOWER(TRIM(condition))
@@ -116,7 +153,7 @@ app.post('/api/admin/orders', requireAdmin, async (req, res) => {
       if (chosen.some(entry => !entry.listing || entry.listing.status !== 'active' || entry.listing.quantity < entry.quantity)) return res.status(409).json({ error: 'Uma carta não está mais disponível nessa quantidade.' });
       const order: Order = { id: nextOrderId++, buyer_name: buyerName, buyer_phone: buyerPhone, status: 'pending', created_at: new Date().toISOString(), delivered_at: null, items: chosen.map(({ listing, quantity }) => ({ listing_id: listing!.id, card_id: listing!.card_id, name: listing!.name, set_name: listing!.set_name, local_id: listing!.local_id, image_url: listing!.image_url, language: listing!.language, unit_price_cents: listing!.price_cents, quantity })) };
       chosen.forEach(({ listing, quantity }) => { listing!.quantity -= quantity; if (listing!.quantity === 0) listing!.status = 'sold'; });
-      memoryOrders.unshift(order); return res.status(201).json(order);
+      memoryOrders.unshift(order); persistLocalState(); return res.status(201).json(order);
     }
     const client = await pool.connect();
     try {
@@ -147,7 +184,7 @@ app.patch('/api/admin/orders/:id', requireAdmin, async (req, res) => {
     if (!pool) {
       const order = memoryOrders.find(row => row.id === Number(req.params.id));
       if (!order) return res.status(404).json({ error: 'Pedido não encontrado.' });
-      order.status = 'delivered'; order.delivered_at = new Date().toISOString(); return res.json(order);
+      order.status = 'delivered'; order.delivered_at = new Date().toISOString(); persistLocalState(); return res.json(order);
     }
     const result = await pool.query("UPDATE pokemon_orders SET status='delivered',delivered_at=NOW() WHERE id=$1 RETURNING id,buyer_name,buyer_phone,status,created_at,delivered_at", [Number(req.params.id)]);
     if (!result.rowCount) return res.status(404).json({ error: 'Pedido não encontrado.' });
@@ -167,7 +204,7 @@ app.delete('/api/admin/orders/:id', requireAdmin, async (req, res) => {
         const listing = memory.find(row => row.id === item.listing_id);
         if (listing) { listing.quantity += item.quantity; listing.status = 'active'; }
       }
-      return res.status(204).end();
+      persistLocalState(); return res.status(204).end();
     }
     const client = await pool.connect();
     try {
@@ -198,7 +235,7 @@ app.get('/api/cards/search', async (req, res) => {
         const card = await tcgdex.card.get(item.id);
         if (!card) return null;
         const set = await card.getSet();
-        return { id: card.id, name: card.name, localId: card.localId, setId: set.id, setName: set.name, rarity: card.rarity || '', imageUrl: card.getImageURL('low', 'webp') || card.getImageURL('low', 'png') || null };
+        return { id: card.id, name: card.name, localId: card.localId, setId: set.id, setName: set.name, rarity: card.rarity || '', category: normalizeCardCategory(card.category), energyType: normalizeEnergyType(card.energyType), trainerType: card.trainerType || '', imageUrl: card.getImageURL('low', 'webp') || card.getImageURL('low', 'png') || null };
       } catch { return null; }
     }));
     res.json(full.filter(Boolean));
@@ -206,14 +243,16 @@ app.get('/api/cards/search', async (req, res) => {
 });
 app.post('/api/admin/listings', requireAdmin, async (req, res) => {
   const b = req.body || {};
-  if (!b.cardId || !b.name || !supportedLanguages.has(b.language) || !Number.isInteger(Number(b.priceCents)) || Number(b.priceCents) < 0 || !Number.isInteger(Number(b.quantity)) || Number(b.quantity) < 1) return res.status(400).json({ error: 'Carta, idioma, preço e quantidade são obrigatórios.' });
+  const category = b.trainerType ? 'Trainer' : b.energyType ? 'Energy' : normalizeCardCategory(b.category);
+  const energyType = normalizeEnergyType(b.energyType);
+  if (!b.cardId || !b.name || !['Pokemon', 'Energy', 'Trainer'].includes(category) || (category === 'Energy' && !['Normal', 'Special'].includes(energyType)) || (category === 'Trainer' && !b.trainerType) || !supportedLanguages.has(b.language) || !Number.isInteger(Number(b.priceCents)) || Number(b.priceCents) < 0 || !Number.isInteger(Number(b.quantity)) || Number(b.quantity) < 1) return res.status(400).json({ error: 'Carta, idioma, preço e quantidade são obrigatórios.' });
   try {
     if (pool) {
-      const result = await pool.query('INSERT INTO pokemon_listings(card_id,name,set_name,set_id,local_id,image_url,rarity,language,price_cents,quantity,condition) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *', [b.cardId, b.name, b.setName || '', b.setId || '', b.localId || '', b.imageUrl || null, b.rarity || null, b.language, Number(b.priceCents), Number(b.quantity), b.condition || 'Near Mint (NM)']);
+      const result = await pool.query('INSERT INTO pokemon_listings(card_id,name,set_name,set_id,local_id,image_url,rarity,category,energy_type,trainer_type,language,price_cents,quantity,condition) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *', [b.cardId, b.name, b.setName || '', b.setId || '', b.localId || '', b.imageUrl || null, b.rarity || null, category, energyType || null, b.trainerType || null, b.language, Number(b.priceCents), Number(b.quantity), b.condition || 'Near Mint (NM)']);
       res.status(201).json(result.rows[0]);
     } else {
-      const row: Listing = { id: nextId++, card_id: b.cardId, name: b.name, set_name: b.setName || '', set_id: b.setId || '', local_id: b.localId || '', image_url: b.imageUrl || null, rarity: b.rarity || null, language: b.language, price_cents: Number(b.priceCents), quantity: Number(b.quantity), condition: b.condition || 'Near Mint (NM)', status: 'active', created_at: new Date().toISOString() };
-      memory.unshift(row); res.status(201).json(row);
+      const row: Listing = { id: nextId++, card_id: b.cardId, name: b.name, set_name: b.setName || '', set_id: b.setId || '', local_id: b.localId || '', image_url: b.imageUrl || null, rarity: b.rarity || null, category, energy_type: energyType || null, trainer_type: b.trainerType || null, language: b.language, price_cents: Number(b.priceCents), quantity: Number(b.quantity), condition: b.condition || 'Near Mint (NM)', status: 'active', created_at: new Date().toISOString() };
+      memory.unshift(row); persistLocalState(); res.status(201).json(row);
     }
   } catch { res.status(500).json({ error: 'Não foi possível salvar o anúncio.' }); }
 });
@@ -228,20 +267,38 @@ app.patch('/api/admin/listings/:id', requireAdmin, async (req, res) => {
     } else {
       const row = memory.find(item => item.id === id);
       if (!row) return res.status(404).json({ error: 'Anúncio não encontrado.' });
-      if (status) row.status = status; if (quantity !== undefined) row.quantity = Number(quantity); res.json(row);
+      if (status) row.status = status; if (quantity !== undefined) row.quantity = Number(quantity); persistLocalState(); res.json(row);
     }
   } catch { res.status(500).json({ error: 'Não foi possível atualizar o anúncio.' }); }
 });
 app.delete('/api/admin/listings/:id', requireAdmin, async (req, res) => {
   try {
     if (pool) await pool.query('DELETE FROM pokemon_listings WHERE id=$1', [Number(req.params.id)]);
-    else { const index = memory.findIndex(item => item.id === Number(req.params.id)); if (index >= 0) memory.splice(index, 1); }
+    else { const index = memory.findIndex(item => item.id === Number(req.params.id)); if (index >= 0) { memory.splice(index, 1); persistLocalState(); } }
     res.status(204).end();
   } catch { res.status(500).json({ error: 'Não foi possível remover o anúncio.' }); }
 });
+
+
+async function backfillMissingCardTypes() {
+  if (!pool) return;
+  const rows = (await pool.query("SELECT id,card_id,language FROM pokemon_listings WHERE category IS NULL")).rows as { id: number; card_id: string; language: SupportedLanguages }[];
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(4, rows.length) }, async () => {
+    while (cursor < rows.length) {
+      const row = rows[cursor++];
+      try {
+        const card = await new TCGdex(row.language).card.get(row.card_id);
+        if (!card || !['Pokemon', 'Energy', 'Trainer'].includes(card.category)) continue;
+        await pool!.query('UPDATE pokemon_listings SET category=$2,energy_type=$3,trainer_type=$4 WHERE id=$1 AND category IS NULL', [row.id, card.category, card.energyType || null, card.trainerType || null]);
+      } catch (error) { console.warn(`Could not load card type for listing ${row.id}`, error); }
+    }
+  });
+  await Promise.all(workers);
+}
 
 const dist = path.resolve(process.cwd(), 'dist');
 app.get('/', (_req, res) => res.sendFile(path.join(dist, variant === 'storefront' ? 'shop.html' : 'index.html')));
 app.use(express.static(dist));
 app.get('*', (_req, res) => res.sendFile(path.join(dist, variant === 'storefront' ? 'shop.html' : 'index.html')));
-init().then(() => app.listen(port, '0.0.0.0', () => console.log(`PokéSell ${variant} listening on ${port}`))).catch(error => { console.error('Database initialization failed', error); process.exit(1); });
+init().then(() => { app.listen(port, '0.0.0.0', () => console.log(`PokéSell ${variant} listening on ${port}`)); void backfillMissingCardTypes().catch(error => console.warn('Could not backfill card types', error)); }).catch(error => { console.error('Database initialization failed', error); process.exit(1); });

@@ -14,7 +14,7 @@ npm install
 DATABASE_URL=postgresql://... ADMIN_PASSWORD=senha-local SESSION_SECRET=use-um-segredo-longo npm run dev
 ```
 
-Abra `http://localhost:5173/` para administrar o estoque e `http://localhost:5173/shop.html` para ver a loja. Sem `DATABASE_URL`, os anúncios ficam apenas na memória e são apagados ao reiniciar o servidor. `ADMIN_PASSWORD` protege a administração. `STORE_WHATSAPP_NUMBER` define o número da loja, incluindo código do país e DDD, usado para enviar o pedido pelo WhatsApp (por exemplo, `5511999999999`).
+Abra `http://localhost:5173/` para administrar o estoque e `http://localhost:5173/shop.html` para ver a loja. Sem `DATABASE_URL`, o modo local salva anúncios e pedidos em `data/pokesell-local.json`, que permanece entre reinicializações e não é enviado ao Git. `ADMIN_PASSWORD` protege a administração. `STORE_WHATSAPP_NUMBER` define o número da loja, incluindo código do país e DDD, usado para enviar o pedido pelo WhatsApp (por exemplo, `5511999999999`).
 
 ## Implantar os dois apps no Railway
 
@@ -29,7 +29,7 @@ Configure `DATABASE_SSL=true` nos dois serviços somente se a conexão do banco 
 
 A compilação gera `dist/index.html` e `dist/shop.html`; `APP_VARIANT` escolhe qual página será servida na raiz. A administração exige sessão autenticada para ler e alterar o estoque. `/api/health` informa a variante para a verificação de saúde do Railway.
 
-As cartas são pesquisadas no idioma escolhido no formulário de cadastro. O idioma, preço, estado da carta (NM, SP, MP, HP ou D), quantidade e disponibilidade do anúncio são guardados no PostgreSQL. O PWA permite instalar os dois apps e mantém o tema claro/escuro escolhido no dispositivo.
+As cartas são pesquisadas no idioma escolhido no formulário de cadastro. Idioma, categoria (Pokémon, Energia normal/especial ou Treinador e seu subtipo), coleção, preço, estado da carta (NM, SP, MP, HP ou D), quantidade e disponibilidade do anúncio são guardados no PostgreSQL. O PWA permite instalar os dois apps e mantém o tema claro/escuro escolhido no dispositivo.
 
 ```sh
 npm run typecheck
