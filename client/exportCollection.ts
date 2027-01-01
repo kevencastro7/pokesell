@@ -1,7 +1,12 @@
 import { jsPDF } from 'jspdf';
+import { cardNumber, conditionCode } from './cardPresentation';
 
 type ExportListing = {
   name: string;
+  set_name: string;
+  local_id: string;
+  set_card_count: number | null;
+  condition: string;
   image_url: string | null;
   price_cents: number;
   quantity: number;
@@ -58,7 +63,7 @@ async function renderPage(items: ExportListing[], pageIndex: number, pageCount: 
   const gapY = 20;
   const cellWidth = (PAGE_WIDTH - marginX * 2 - gapX * 3) / 4;
   const cellHeight = (PAGE_HEIGHT - marginY - 54 - gapY) / 2;
-  const imageHeight = 360;
+  const imageHeight = 340;
 
   for (let index = 0; index < items.length; index++) {
     const item = items[index];
@@ -92,21 +97,37 @@ async function renderPage(items: ExportListing[], pageIndex: number, pageCount: 
     }
 
     ctx.fillStyle = '#272920';
-    ctx.font = '700 23px Manrope, sans-serif';
-    const name = item.name.length > 32 ? `${item.name.slice(0, 31)}…` : item.name;
-    ctx.fillText(name, x + 20, y + 389, cellWidth - 28);
+    ctx.font = '600 13px "DM Sans", sans-serif';
+    const setName = item.set_name.length > 42 ? `${item.set_name.slice(0, 41)}…` : item.set_name;
+    ctx.fillStyle = '#828477';
+    ctx.fillText(setName, x + 14, y + 367, cellWidth - 28);
+    ctx.fillStyle = '#272920';
+    ctx.font = '700 21px Manrope, sans-serif';
+    const language = languageInfo[item.language] || { label: item.language.toUpperCase(), flag: '🌐' };
+    const fullName = `${item.name} (${cardNumber(item.local_id, item.set_card_count)})`;
+    const name = fullName.length > 32 ? `${fullName.slice(0, 31)}…` : fullName;
+    ctx.fillText(name, x + 14, y + 392, cellWidth - 112);
+    const condition = conditionCode(item.condition);
+    ctx.fillStyle = '#e6f2ef';
+    roundedRect(ctx, x + cellWidth - 82, y + 376, 42, 22, 11);
+    ctx.fill();
+    ctx.fillStyle = '#24695f';
+    ctx.font = '700 12px "DM Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(condition, x + cellWidth - 61, y + 391);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#828477';
+    ctx.font = '600 15px "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+    ctx.fillText(language.flag, x + cellWidth - 32, y + 394);
     ctx.fillStyle = '#647957';
     ctx.font = '700 22px "DM Sans", sans-serif';
-    ctx.fillText(money(item.price_cents), x + 20, y + 419);
+    ctx.fillText(money(item.price_cents), x + 20, y + 418);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#828477';
     ctx.font = '600 16px "DM Sans", sans-serif';
-    ctx.fillText(`Quantidade: ${item.quantity}`, x + cellWidth - 14, y + 418);
+    ctx.fillText(`Quantidade: ${item.quantity}`, x + cellWidth - 14, y + 417);
     ctx.textAlign = 'left';
-    const language = languageInfo[item.language] || { label: item.language.toUpperCase(), flag: '🌐' };
-    ctx.fillStyle = '#828477';
-    ctx.font = '600 14px "DM Sans", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
-    ctx.fillText(`${language.flag}  ${language.label}`, x + 14, y + 442);
+
   }
   return canvas.toDataURL('image/jpeg', 0.94);
 }
