@@ -30,3 +30,9 @@ export function conditionCode(condition: string | null | undefined) {
 export function cardNumber(localId: string | number, setCardCount: number | null | undefined) {
   return `${localId}${setCardCount ? `/${setCardCount}` : ''}`;
 }
+
+export function cardTitleFontSize(name: string, localId: string | number, setCardCount: number | null | undefined, baseSize = 15, targetChars = 20, minSize = 8) {
+  const length = `${name} (${cardNumber(localId, setCardCount)})`.length;
+  const twoLineCapacity = targetChars * 2;
+  return Math.max(minSize, Math.min(baseSize, baseSize * twoLineCapacity / length));
+}

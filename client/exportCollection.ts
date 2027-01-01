@@ -13,9 +13,11 @@ type ExportListing = {
   language: string;
 };
 
-const PAGE_WIDTH = 1920;
-const PAGE_HEIGHT = 1080;
-const PER_PAGE = 8;
+const PAGE_WIDTH = 1080;
+const PAGE_HEIGHT = 1350;
+const EXPORT_COLUMNS = 4;
+const EXPORT_ROWS = 4;
+const PER_PAGE = EXPORT_COLUMNS * EXPORT_ROWS;
 const money = (cents: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
 const languageInfo: Record<string, { label: string; flag: string }> = {
   pt: { label: 'PORTUGUÊS', flag: '🇧🇷' }, en: { label: 'ENGLISH', flag: '🇺🇸' }, ja: { label: 'JAPONÊS', flag: '🇯🇵' },
@@ -27,14 +29,14 @@ const languageInfo: Record<string, { label: string; flag: string }> = {
 };
 
 async function loadCardImage(url: string | null): Promise<HTMLImageElement | null> {
-  if (!url) return null;
-  return new Promise(resolve => {
+  const load = (source: string) => new Promise<HTMLImageElement | null>(resolve => {
     const image = new Image();
     image.crossOrigin = 'anonymous';
     image.onload = () => resolve(image);
     image.onerror = () => resolve(null);
-    image.src = url;
+    image.src = source;
   });
+  return (url ? await load(url) : null) || await load('/placeholder.png');
 }
 
 function roundedRect(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, radius: number) {
@@ -54,21 +56,22 @@ async function renderPage(items: ExportListing[], pageIndex: number, pageCount: 
   ctx.fillStyle = '#828477';
   ctx.textAlign = 'right';
   ctx.font = '600 18px "DM Sans", sans-serif';
-  ctx.fillText(`${pageIndex + 1} / ${pageCount}`, PAGE_WIDTH - 72, 82);
+  ctx.fillText(`${pageIndex + 1} / ${pageCount}`, PAGE_WIDTH - 48, 38);
   ctx.textAlign = 'left';
 
-  const marginX = 48;
-  const marginY = 100;
-  const gapX = 16;
-  const gapY = 20;
-  const cellWidth = (PAGE_WIDTH - marginX * 2 - gapX * 3) / 4;
-  const cellHeight = (PAGE_HEIGHT - marginY - 54 - gapY) / 2;
-  const imageHeight = 340;
+  const marginX = 32;
+  const marginY = 40;
+  const marginBottom = 32;
+  const gapX = 10;
+  const gapY = 10;
+  const cellWidth = (PAGE_WIDTH - marginX * 2 - gapX * (EXPORT_COLUMNS - 1)) / EXPORT_COLUMNS;
+  const cellHeight = (PAGE_HEIGHT - marginY - marginBottom - gapY * (EXPORT_ROWS - 1)) / EXPORT_ROWS;
+  const imageHeight = 210;
 
   for (let index = 0; index < items.length; index++) {
     const item = items[index];
-    const col = index % 4;
-    const row = Math.floor(index / 4);
+    const col = index % EXPORT_COLUMNS;
+    const row = Math.floor(index / EXPORT_COLUMNS);
     const x = marginX + col * (cellWidth + gapX);
     const y = marginY + row * (cellHeight + gapY);
     ctx.fillStyle = '#fffefa';
@@ -96,36 +99,52 @@ async function renderPage(items: ExportListing[], pageIndex: number, pageCount: 
       ctx.textAlign = 'left';
     }
 
-    ctx.fillStyle = '#272920';
-    ctx.font = '600 13px "DM Sans", sans-serif';
-    const setName = item.set_name.length > 42 ? `${item.set_name.slice(0, 41)}…` : item.set_name;
-    ctx.fillStyle = '#828477';
-    ctx.fillText(setName, x + 14, y + 367, cellWidth - 28);
-    ctx.fillStyle = '#272920';
-    ctx.font = '700 21px Manrope, sans-serif';
     const language = languageInfo[item.language] || { label: item.language.toUpperCase(), flag: '🌐' };
+    ctx.fillStyle = '#828477';
+    ctx.font = '600 10px "DM Sans", sans-serif';
+    const setName = item.set_name.length > 30 ? `${item.set_name.slice(0, 29)}…` : item.set_name;
+    ctx.fillText(setName, x + 10, y + 236, cellWidth - 60);
+
     const fullName = `${item.name} (${cardNumber(item.local_id, item.set_card_count)})`;
-    const name = fullName.length > 32 ? `${fullName.slice(0, 31)}…` : fullName;
-    ctx.fillText(name, x + 14, y + 392, cellWidth - 112);
     const condition = conditionCode(item.condition);
+    let titleSize = 14;
+    const titleWidth = cellWidth - 70;
+    const wrapTitle = () => {
+      ctx.font = `700 ${titleSize}px Manrope, sans-serif`;
+      const lines: string[] = [];
+      let current = '';
+      for (const word of fullName.split(/\s+/)) {
+        const candidate = current ? `${current} ${word}` : word;
+        if (current && ctx.measureText(candidate).width > titleWidth) { lines.push(current); current = word; }
+        else current = candidate;
+      }
+      if (current) lines.push(current);
+      return lines;
+    };
+    let titleLines = wrapTitle();
+    while (titleLines.length > 2 && titleSize > 8) { titleSize -= 1; titleLines = wrapTitle(); }
+    ctx.fillStyle = '#272920';
+    ctx.font = `700 ${titleSize}px Manrope, sans-serif`;
+    titleLines.slice(0, 2).forEach((line, lineIndex) => ctx.fillText(line, x + 10, y + 256 + lineIndex * (titleSize + 1)));
+
     ctx.fillStyle = '#e6f2ef';
-    roundedRect(ctx, x + cellWidth - 82, y + 376, 42, 22, 11);
+    roundedRect(ctx, x + cellWidth - 50, y + 230, 36, 17, 9);
     ctx.fill();
     ctx.fillStyle = '#24695f';
-    ctx.font = '700 12px "DM Sans", sans-serif';
+    ctx.font = '700 10px "DM Sans", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(condition, x + cellWidth - 61, y + 391);
-    ctx.textAlign = 'left';
+    ctx.fillText(condition, x + cellWidth - 32, y + 242);
     ctx.fillStyle = '#828477';
-    ctx.font = '600 15px "Apple Color Emoji", "Noto Color Emoji", sans-serif';
-    ctx.fillText(language.flag, x + cellWidth - 32, y + 394);
+    ctx.font = '600 13px "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+    ctx.fillText(language.flag, x + cellWidth - 32, y + 265);
+    ctx.textAlign = 'left';
     ctx.fillStyle = '#647957';
-    ctx.font = '700 22px "DM Sans", sans-serif';
-    ctx.fillText(money(item.price_cents), x + 20, y + 418);
+    ctx.font = '700 15px "DM Sans", sans-serif';
+    ctx.fillText(money(item.price_cents), x + 10, y + 290);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#828477';
-    ctx.font = '600 16px "DM Sans", sans-serif';
-    ctx.fillText(`Quantidade: ${item.quantity}`, x + cellWidth - 14, y + 417);
+    ctx.font = '600 11px "DM Sans", sans-serif';
+    ctx.fillText(`Qtd: ${item.quantity}`, x + cellWidth - 10, y + 290);
     ctx.textAlign = 'left';
 
   }
@@ -141,43 +160,48 @@ async function makePages(items: ExportListing[]): Promise<string[]> {
   return pages;
 }
 
+function downloadFile(file: File) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.name;
+  link.style.display = 'none';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 
 export async function exportCollectionImages(items: ExportListing[]) {
-  const canShareFiles = typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([''], 'teste.jpg', { type: 'image/jpeg' })] });
-  const gallery = canShareFiles ? null : window.open('', '_blank');
   const pages = await makePages(items);
-  if (!canShareFiles) {
-    if (!gallery) throw new Error('O navegador bloqueou a galeria. Permita janelas pop-up para visualizar as imagens.');
-    gallery.document.open();
-    gallery.document.write(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Imagens da coleção PokéSell</title><style>body{margin:0;padding:24px;background:#f7f5f0;font:16px system-ui;color:#272920}main{max-width:1200px;margin:auto}h1{font-size:22px}img{display:block;width:100%;height:auto;margin:18px 0;background:#fffefa;box-shadow:0 4px 18px #27292022}</style><main><h1>Imagens da coleção</h1>${pages.map((page, index) => `<img src="${page}" alt="Página ${index + 1}">`).join('')}</main></html>`);
-    gallery.document.close();
-    return;
-  }
   const files = await Promise.all(pages.map(async (page, index) => {
     const blob = await (await fetch(page)).blob();
     return new File([blob], `pokesell-colecao-${String(index + 1).padStart(2, '0')}.jpg`, { type: 'image/jpeg' });
   }));
-  await navigator.share({ title: 'Imagens da coleção PokéSell', files });
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: 'Imagens da coleção PokéSell', files });
+      return;
+    } catch { /* fall through to file downloads */ }
+  }
+  files.forEach((file, index) => window.setTimeout(() => downloadFile(file), index * 180));
 }
 
 export async function exportCollectionPdf(items: ExportListing[]) {
-  const canShareFiles = typeof navigator.share === 'function' && typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([''], 'teste.pdf', { type: 'application/pdf' })] });
-  const preview = canShareFiles ? null : window.open('', '_blank');
   const pages = await makePages(items);
-  const pdf = new jsPDF({ orientation: 'landscape', unit: 'px', format: [PAGE_WIDTH, PAGE_HEIGHT], compress: true });
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: [PAGE_WIDTH, PAGE_HEIGHT], compress: true });
   pages.forEach((page, index) => {
-    if (index > 0) pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT], 'landscape');
+    if (index > 0) pdf.addPage([PAGE_WIDTH, PAGE_HEIGHT], 'portrait');
     pdf.addImage(page, 'JPEG', 0, 0, PAGE_WIDTH, PAGE_HEIGHT, undefined, 'FAST');
   });
   const blob = pdf.output('blob');
-  if (!canShareFiles) {
-    if (!preview) throw new Error('O navegador bloqueou a visualização do PDF. Permita janelas pop-up para abrir o arquivo.');
-    const url = URL.createObjectURL(blob);
-    preview.document.open();
-    preview.document.write(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PDF da coleção PokéSell</title><style>html,body,iframe{width:100%;height:100%;margin:0;border:0;background:#f7f5f0}</style><iframe title="PDF da coleção" src="${url}"></iframe></html>`);
-    preview.document.close();
-    return;
-  }
   const file = new File([blob], 'pokesell-colecao.pdf', { type: 'application/pdf' });
-  await navigator.share({ title: 'Coleção PokéSell', files: [file] });
+  if (typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title: 'Coleção PokéSell', files: [file] });
+      return;
+    } catch { /* fall through to file download */ }
+  }
+  downloadFile(file);
 }

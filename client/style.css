@@ -150,3 +150,10 @@ html[data-theme='dark'] .shell:not(.shop-shell) .listing,html[data-theme='dark']
 @media(max-width:900px){.shop-layout:not(.filters-open){grid-template-columns:1fr}}
 @media(max-width:600px){.shop-results .shop-controls{display:flex;justify-content:space-between;align-items:center}.shop-control-start{gap:7px}.filter-toggle{min-height:31px;padding:0 8px;font-size:9px}.shop-results .shop-controls>label{white-space:nowrap}}
 .shop-layout:not(.filters-open) .shop-filters{display:none}
+.card-title-badges{flex-direction:column;align-self:center;gap:2px}.card-title-badges .condition-tag{min-height:18px}.card-title-badges .language-flag{min-height:18px}.order-card-title .card-title-badges{gap:1px}.cart-item-main>.card-title-line .card-title-badges{gap:1px}
+.card-title-name{overflow:visible;text-overflow:clip;white-space:nowrap}.listing .card-title-line h3{display:block;min-height:0;overflow:visible;text-overflow:clip;white-space:nowrap;-webkit-line-clamp:unset}.draft-item .card-title-line,.draft-item .card-title-line .card-title-name{overflow:visible;text-overflow:clip;white-space:nowrap}
+
+.card-title-line{align-items:center}.card-title-line h3,.card-title-name{white-space:normal;overflow-wrap:anywhere;word-break:normal;text-overflow:clip}.listing .card-title-line h3{display:block;overflow:visible;white-space:normal;overflow-wrap:anywhere;text-overflow:clip;-webkit-line-clamp:unset}.order-card-title{flex-wrap:nowrap;align-items:center}.order-card-title .card-title-name{flex:1 1 auto;white-space:normal;overflow-wrap:anywhere}.draft-item .card-title-line,.draft-item .card-title-line .card-title-name{white-space:normal;overflow-wrap:anywhere}
+/* Keep desktop storefront card sizing consistent with the mobile catalog. */
+.shop-listing .card-image{flex:0 0 158px;height:158px}.shop-listing .card-image img{height:138px}.shop-listing .listing-info{padding:9px}.shop-listing .listing h3{font-size:13px}
+@media(min-width:901px){.shop-cards{grid-template-columns:repeat(6,minmax(0,1fr))}}
